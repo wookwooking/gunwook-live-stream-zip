@@ -323,5 +323,52 @@ footer { padding: 10px !important; }
       #ffffff,
       #eee5ff
     );
+    
+/* VIDEO ARCHIVE - Episode Buttons */
+
+#archiveEpisodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#archiveEpisodes .archive-episode {
+  min-width: 78px;
+  padding: 10px 16px;
+  border: 1px solid #d1d9ee;
+  border-radius: 7px;
+  background: linear-gradient(
+    180deg, #ffffff, #eef2fc
+  );
+  color: #536b9b;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  box-shadow: 0 2px 5px rgba(120, 140, 190, .12);
+  transition: all .2s ease;
+}
+
+#archiveEpisodes .archive-episode:hover {
+  background: linear-gradient(
+    135deg, #e0ebff, #f8e4f3
+  );
+  border-color: #b6c5e9;
+  transform: translateY(-2px);
+}
+
+#archiveEpisodes .archive-episode.active {
+  background: linear-gradient(
+    135deg, #dce9ff, #f6dff2
+  );
+  border: 1px solid #a9bde9;
+  color: #425e96;
+  box-shadow: 0 0 10px rgba(170, 190, 240, .35);
+}
+
+#archiveEpisodes .archive-behind {
+  margin-left: 4px;
+  letter-spacing: 1.2px;
+}
+
   }
 }
