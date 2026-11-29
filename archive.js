@@ -34,6 +34,7 @@
 
   let program = 'boys_planet';
   let episode = null;
+  let episodeTab = 'main';
   let videos = [];
   let authenticated = false;
 
@@ -41,7 +42,8 @@
     $(id).textContent = value;
   };
 
-  const isBehind = v => v.video_type === 'behind';
+  const isBehind = v => v.video_type === 'behind' && v.is_episode_behind === true;
+  const isSpecial = v => v.video_type === 'behind' && !isBehind(v);
 
   function element(tag, className, text) {
     const el = document.createElement(tag);
@@ -152,9 +154,18 @@
     );
   }
 
+  const typeInput = $('archiveTypeInput');
+  typeInput.replaceChildren(...[
+    ['episode', '본편'], ['behind', '비하인드'], ['special', 'SPECIAL']
+  ].map(([value, label]) => {
+    const option = element('option', '', label);
+    option.value = value;
+    return option;
+  }));
+
   function updateTypeInput() {
     const behind =
-      $('archiveTypeInput').value === 'behind';
+      $('archiveTypeInput').value === 'special';
 
     const label = $('archiveEpisodeLabel');
     const input = $('archiveEpisodeInput');
@@ -176,6 +187,10 @@
   const style = document.createElement('style');
 
   style.textContent = `
+    .archive-subtabs { display:flex; gap:12px; margin:12px 0 18px; }
+    .archive-subtabs button { flex:1; background:transparent; border:0; border-bottom:2px solid #e0e5f1; box-shadow:none; color:#8994ae; padding:10px 8px; font-size:13px; }
+    .archive-subtabs button.active { border-bottom-color:#a4b8e7; color:#526b9e; font-weight:800; background:#f0f2fc; }
+    .archive-subtabs button:hover { background:#f7eaf5; }
     .archive-comments {
       margin-top: 20px;
       padding: 14px;
@@ -672,7 +687,7 @@
       const { data, error } = await db
         .from('archive_videos')
         .select(
-          'id,program,episode,title,youtube_url,video_type,created_at'
+          'id,program,episode,title,youtube_url,video_type,is_episode_behind,created_at'
         )
         .order('created_at', { ascending: false });
 
@@ -717,7 +732,7 @@
       ...new Set(
         videos
           .filter(v =>
-            v.program === program && !isBehind(v)
+            v.program === program && !isSpecial(v)
           )
           .map(v => Number(v.episode))
       )
@@ -725,12 +740,13 @@
      .sort((a, b) => a - b);
 
     if (
-      episode !== 'behind' &&
+      episode !== 'special' &&
       !numbers.includes(episode)
     ) {
       episode = numbers.length
         ? numbers[0]
-        : 'behind';
+        : 'special';
+      episodeTab = 'main';
     }
 
     for (const n of numbers) {
@@ -740,17 +756,18 @@
           (n === episode ? ' active' : ''),
         () => {
           episode = n;
+          episodeTab = 'main';
           renderEpisodes();
         }
       ));
     }
 
     root.append(button(
-      'BEHIND',
+      'SPECIAL',
       'archive-episode archive-behind' +
-        (episode === 'behind' ? ' active' : ''),
+        (episode === 'special' ? ' active' : ''),
       () => {
-        episode = 'behind';
+        episode = 'special';
         renderEpisodes();
       }
     ));
@@ -762,42 +779,37 @@
     const root = $('archiveResults');
     root.replaceChildren();
 
-    const matches = videos.filter(v => {
-      if (v.program !== program) return false;
+    if (episode === null) return;
+    const special = episode === 'special';
+    const scoped = videos.filter(v => v.program === program &&
+      (special ? isSpecial(v) : !isSpecial(v) && Number(v.episode) === episode));
+    const behindCount = scoped.filter(isBehind).length;
+    const matches = special ? scoped : scoped.filter(v =>
+      episodeTab === 'behind' ? isBehind(v) : !isBehind(v));
 
-      if (episode === 'behind') {
-        return isBehind(v);
+    root.append(element('h3', '', names[program] + ' · ' +
+      (special ? 'SPECIAL' : episode + '화')));
+
+    if (!special) {
+      const tabs = element('div', 'archive-subtabs');
+      for (const [key, label] of [['main', '본편'], ['behind', 'BEHIND (' + behindCount + ')']]) {
+        const tab = button(label, episodeTab === key ? 'active' : '', () => {
+          episodeTab = key;
+          renderVideos();
+        });
+        tab.setAttribute('aria-pressed', String(episodeTab === key));
+        tabs.append(tab);
       }
-
-      return (
-        episode !== null &&
-        !isBehind(v) &&
-        Number(v.episode) === episode
-      );
-    });
-
-    if (!matches.length) {
-      root.append(element(
-        'p',
-        'archive-placeholder',
-        episode === 'behind'
-          ? '아직 등록된 비하인드 영상이 없어요 ♡'
-          : '아직 등록된 영상이 없어요 ♡'
-      ));
-      return;
+      root.append(tabs);
     }
 
-    root.append(element(
-      'h3',
-      '',
-      names[program] + ' · ' +
-      (episode === 'behind'
-        ? 'BEHIND'
-        : episode + '화') +
-   (episode === 'behind'
-  ? ' (' + matches.length + '개 영상)'
-  : '')
-    ));
+    if (!matches.length) {
+      root.append(element('p', 'archive-placeholder',
+        special ? '아직 등록된 SPECIAL 영상이 없어요 ♡' :
+        episodeTab === 'behind' ? '아직 등록된 비하인드 영상이 없어요 ♡' :
+        '아직 등록된 본편 영상이 없어요 ♡'));
+      return;
+    }
 
     for (const v of matches) {
       const article = element(
@@ -903,6 +915,7 @@
       b.onclick = () => {
         program = b.dataset.program;
         episode = null;
+        episodeTab = 'main';
         renderEpisodes();
       };
     });
@@ -940,7 +953,7 @@
     const type = $('archiveTypeInput').value;
     const raw = $('archiveEpisodeInput').value;
 
-    const n = type === 'behind'
+    const n = type === 'special'
       ? 0
       : Number(raw);
 
@@ -952,8 +965,8 @@
 
     if (
       !names[p] ||
-      !['episode', 'behind'].includes(type) ||
-      (type === 'episode' && raw.trim() === '') ||
+      !['episode', 'behind', 'special'].includes(type) ||
+      (type !== 'special' && raw.trim() === '') ||
       !Number.isInteger(n) ||
       n < 0 ||
       n > 999 ||
@@ -972,7 +985,8 @@
       episode: n,
       title: title,
       youtube_url: url,
-      video_type: type
+      video_type: type === 'special' ? 'behind' : type,
+      is_episode_behind: type === 'behind'
     };
 
     const submit =
@@ -1008,12 +1022,15 @@
       $('archiveUrlInput').value = '';
 
       program = p;
-      episode = type === 'behind' ? 'behind' : n;
+      episode = type === 'special' ? 'special' : n;
+      episodeTab = type === 'behind' ? 'behind' : 'main';
 
       msg(
         'archiveAdminStatus',
-        type === 'behind'
-          ? '♡ 비하인드 영상이 등록되었어요!'
+        type === 'special'
+          ? '♡ SPECIAL 영상이 등록되었어요!'
+          : type === 'behind'
+          ? '♡ ' + n + '화 비하인드 영상이 등록되었어요!'
           : '♡ ' + n + '화 영상이 등록되었어요!'
       );
 
