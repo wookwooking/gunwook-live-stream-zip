@@ -187,6 +187,17 @@
   const style = document.createElement('style');
 
   style.textContent = `
+    .archive-order-edit { margin: 0 0 12px; border:1px solid #c5cee7; border-radius:6px; background:#e5eafa; box-shadow:none; font-size:12px; }
+    .archive-order-panel { padding:14px; background:#faf9ff; border:1px solid #c5cee7; border-radius:8px; font-size:12px; }
+    .archive-order-list { display:grid; gap:8px; }
+    .archive-order-row { display:flex; align-items:center; gap:8px; padding:10px; border:1px solid #c5cee7; border-radius:7px; background:white; }
+    .archive-order-row.dragging { opacity:.45; }
+    .archive-order-row.drop-target { border-color:#849ed7; background:#e5eafa; }
+    .archive-order-grip,.archive-order-number { color:#939dc0; }
+    .archive-order-title { flex:1; min-width:0; overflow-wrap:anywhere; }
+    .archive-order-row button,.archive-order-actions button { border:1px solid #c5cee7; border-radius:5px; box-shadow:none; padding:5px 9px; }
+    .archive-order-actions { display:flex; justify-content:flex-end; gap:8px; }
+    .archive-order-actions button:last-child { background:#dce6fa; }
     .archive-subtabs { display:flex; gap:12px; margin:12px 0 18px; }
     .archive-subtabs button { flex:1; background:transparent; border:0; border-bottom:2px solid #e0e5f1; box-shadow:none; color:#8994ae; padding:10px 8px; font-size:13px; }
     .archive-subtabs button.active { border-bottom-color:#a4b8e7; color:#526b9e; font-weight:800; background:#f0f2fc; }
@@ -687,7 +698,7 @@
       const { data, error } = await db
         .from('archive_videos')
         .select(
-          'id,program,episode,title,youtube_url,video_type,is_episode_behind,created_at'
+          'id,program,episode,title,youtube_url,video_type,is_episode_behind,created_at,sort_order'
         )
         .order('created_at', { ascending: false });
 
@@ -775,6 +786,63 @@
     renderVideos();
   }
 
+  function compareOrder(a, b) {
+    return (a.sort_order ?? Number.MAX_SAFE_INTEGER) - (b.sort_order ?? Number.MAX_SAFE_INTEGER)
+      || String(b.created_at).localeCompare(String(a.created_at))
+      || String(a.id).localeCompare(String(b.id));
+  }
+
+  function mountOrderEditor(root, matches) {
+    const panel = element('section', 'archive-order-panel');
+    const list = element('div', 'archive-order-list');
+    const status = element('p', 'archive-comment-status');
+    status.setAttribute('role', 'status');
+    let draft = [...matches], dragged = null, busy = false;
+    function move(from, to) {
+      if (busy || from === to || to < 0 || to >= draft.length || from < 0) return;
+      draft.splice(to, 0, draft.splice(from, 1)[0]);
+      draw();
+    }
+    function draw() {
+      list.replaceChildren();
+      draft.forEach((v, i) => {
+        const row = element('div', 'archive-order-row');
+        row.draggable = !busy;
+        row.append(element('span', 'archive-order-grip', '⠿'), element('span', 'archive-order-number', String(i+1).padStart(2,'0')), element('span', 'archive-order-title', v.title));
+        const up = button('↑', '', () => move(i,i-1));
+        const down = button('↓', '', () => move(i,i+1));
+        up.disabled = busy || i === 0; down.disabled = busy || i === draft.length-1;
+        up.setAttribute('aria-label','위로 이동'); down.setAttribute('aria-label','아래로 이동');
+        row.append(up,down);
+        row.ondragstart = e => { if(busy) {e.preventDefault();return;} dragged=v.id; e.dataTransfer.setData('text/plain',v.id); e.dataTransfer.effectAllowed='move'; row.classList.add('dragging'); };
+        row.ondragover = e => { if(dragged !== null && !busy) {e.preventDefault(); e.dataTransfer.dropEffect='move'; row.classList.add('drop-target');} };
+        row.ondragleave = () => row.classList.remove('drop-target');
+        row.ondragend = () => {dragged=null; list.querySelectorAll('.drop-target,.dragging').forEach(x=>x.classList.remove('drop-target','dragging'));};
+        row.ondrop = e => {e.preventDefault(); const from=draft.findIndex(x=>x.id===dragged); dragged=null; row.classList.remove('drop-target'); move(from,i);};
+        list.append(row);
+      });
+    }
+    const actions = element('div','archive-order-actions');
+    const cancel = button('취소','',()=>renderVideos());
+    const save = button('순서 저장','',async()=>{
+      if(busy || !authenticated) return;
+      busy=true; save.disabled=cancel.disabled=true; draw(); status.textContent='저장 중...';
+      try {
+        if(online) {
+          const {error}=await db.rpc('save_archive_video_order',{p_ids:draft.map(v=>v.id)});
+          if(error) throw error;
+        }
+        draft.forEach((v,i)=>{v.sort_order=i+1;});
+        if(!online) saveLocal();
+        if(panel.isConnected) renderVideos();
+      } catch(error) {status.textContent='저장 실패: '+error.message;}
+      finally {busy=false; save.disabled=cancel.disabled=false; draw();}
+    });
+    actions.append(cancel,save);
+    panel.append(element('p','','영상을 드래그하여 순서를 변경해 주세요. 모바일에서는 화살표를 사용할 수 있어요.'),list,status,actions);
+    root.append(panel); draw();
+  }
+
   function renderVideos() {
     const root = $('archiveResults');
     root.replaceChildren();
@@ -786,6 +854,8 @@
     const behindCount = scoped.filter(isBehind).length;
     const matches = special ? scoped : scoped.filter(v =>
       episodeTab === 'behind' ? isBehind(v) : !isBehind(v));
+
+    matches.sort(compareOrder);
 
     root.append(element('h3', '', names[program] + ' · ' +
       (special ? 'SPECIAL' : episode + '화')));
@@ -809,6 +879,15 @@
         episodeTab === 'behind' ? '아직 등록된 비하인드 영상이 없어요 ♡' :
         '아직 등록된 본편 영상이 없어요 ♡'));
       return;
+    }
+
+    if (authenticated && matches.length > 1) {
+      const edit = button('영상 순서 편집', 'archive-order-edit', () => {
+        edit.remove();
+        root.querySelectorAll('.archive-video').forEach(el => el.hidden = true);
+        mountOrderEditor(root, matches);
+      });
+      root.append(edit);
     }
 
     for (const v of matches) {
@@ -1012,6 +1091,7 @@
         videos.unshift({
           id: crypto.randomUUID(),
           ...record,
+          sort_order: Math.max(0, ...videos.map(v => v.sort_order || 0)) + 1,
           created_at: new Date().toISOString()
         });
 
