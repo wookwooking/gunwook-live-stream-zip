@@ -102,6 +102,7 @@
   function youtubePreview(url) {
     try {
       const u = new URL(url);
+      if (u.protocol !== 'https:') return null;
       const host = u.hostname.replace(/^www\./, '');
       let id = null;
 
@@ -143,13 +144,13 @@
   const urlInput = $('archiveUrlInput');
 
   urlInput.placeholder =
-    'https://drive.google.com/file/d/...';
+    'Google Drive 또는 YouTube 링크';
 
   const urlLabel = urlInput.closest('label');
 
   if (urlLabel) {
     urlLabel.replaceChildren(
-      document.createTextNode('구글 드라이브 링크'),
+      document.createTextNode('영상 링크 (Google Drive / YouTube)'),
       urlInput
     );
   }
@@ -1050,11 +1051,11 @@
       n < 0 ||
       n > 999 ||
       !title ||
-      !drivePreview(url)
+      !(drivePreview(url) || youtubePreview(url))
     ) {
       msg(
         'archiveAdminStatus',
-        '프로그램, 영상 종류, 회차, 제목, 구글 드라이브 링크를 확인해 주세요.'
+        '프로그램, 영상 종류, 회차, 제목, 구글 드라이브 또는 유튜브 링크를 확인해 주세요.'
       );
       return;
     }
