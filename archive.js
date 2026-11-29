@@ -794,7 +794,9 @@
       (episode === 'behind'
         ? 'BEHIND'
         : episode + '화') +
-      ' (' + matches.length + '개 영상)'
+   (episode === 'behind'
+  ? ' (' + matches.length + '개 영상)'
+  : '')
     ));
 
     for (const v of matches) {
