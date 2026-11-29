@@ -188,6 +188,16 @@
   const style = document.createElement('style');
 
   style.textContent = `
+    .archive-drive-expand { display:none; }
+    @media (max-width:768px), (pointer:coarse) and (max-width:1024px) {
+      .archive-video iframe.archive-drive-frame { display:block; width:100% !important; max-width:100% !important; min-width:0 !important; height:clamp(260px,65vw,420px) !important; aspect-ratio:auto !important; border:0; }
+      .archive-video .archive-drive-expand { display:block; margin:8px 0 0 auto; padding:8px 12px; border:1px solid #b6c8ed; border-radius:6px; background:#e1eaff; color:#405c91; font-size:12px; }
+      .archive-video iframe.archive-drive-frame:fullscreen { width:100% !important; height:100% !important; max-width:none !important; background:#000; }
+    }
+    .archive-drive-overlay { position:fixed; inset:0; z-index:2147483647; background:#111; display:flex; flex-direction:column; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    .archive-drive-overlay iframe { flex:1; width:100% !important; height:0 !important; min-height:0; max-width:none !important; border:0; }
+    .archive-drive-overlay button { align-self:flex-end; margin:8px; padding:8px 14px; }
+
     .archive-order-edit { margin: 0 0 12px; border:1px solid #c5cee7; border-radius:6px; background:#e5eafa; box-shadow:none; font-size:12px; }
     .archive-order-panel { padding:14px; background:#faf9ff; border:1px solid #c5cee7; border-radius:8px; font-size:12px; }
     .archive-order-list { display:grid; gap:8px; }
@@ -898,9 +908,8 @@
 
       article.append(element('h3', '', v.title));
 
-      const src =
-        drivePreview(v.youtube_url) ||
-        youtubePreview(v.youtube_url);
+      const driveSrc = drivePreview(v.youtube_url);
+      const src = driveSrc || youtubePreview(v.youtube_url);
 
       if (src) {
         const frame = document.createElement('iframe');
@@ -914,6 +923,35 @@
           'strict-origin-when-cross-origin';
 
         article.append(frame);
+        if (driveSrc) {
+          frame.classList.add('archive-drive-frame');
+          article.append(button('⛶ 전체 화면 재생', 'archive-drive-expand', async () => {
+            try {
+              if (frame.requestFullscreen) {
+                await frame.requestFullscreen();
+                return;
+              }
+            } catch (_) { /* Use the in-page expanded player instead. */ }
+            const overlay = element('div', 'archive-drive-overlay');
+            overlay.setAttribute('role', 'dialog');
+            overlay.setAttribute('aria-label', '확대 영상 재생');
+            const oldOverflow = document.body.style.overflow;
+            const expanded = frame.cloneNode(false);
+            expanded.removeAttribute('loading');
+            const close = () => {
+              overlay.remove();
+              document.body.style.overflow = oldOverflow;
+              document.removeEventListener('keydown', onKey);
+              frame.src = driveSrc;
+            };
+            const onKey = e => { if (e.key === 'Escape') close(); };
+            frame.src = 'about:blank';
+            overlay.append(button('닫기 ×', '', close), expanded);
+            document.body.append(overlay);
+            document.body.style.overflow = 'hidden';
+            document.addEventListener('keydown', onKey);
+          }));
+        }
 
       } else {
         article.append(element(
