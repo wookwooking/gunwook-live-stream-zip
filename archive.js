@@ -10,7 +10,6 @@
   };
 
   const cfg = window.CALENDAR_CONFIG || {};
-
   const online = !!(
     cfg.supabaseUrl &&
     cfg.supabaseAnonKey &&
@@ -23,8 +22,7 @@
         cfg.supabaseAnonKey,
         {
           auth: {
-            storageKey:
-              'sb-' +
+            storageKey: 'sb-' +
               new URL(cfg.supabaseUrl).hostname.split('.')[0] +
               '-auth-token'
           }
@@ -45,17 +43,71 @@
 
   const isBehind = v => v.video_type === 'behind';
 
-  const youtubeId = url => {
+  function element(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function button(text, className, action) {
+    const b = element('button', className, text);
+    b.type = 'button';
+    b.onclick = action;
+    return b;
+  }
+
+  // Google Drive link parser
+  function drivePreview(url) {
     try {
       const u = new URL(url);
-      const host = u.hostname.toLowerCase().replace(/^www\./, '');
 
+      if (
+        u.protocol !== 'https:' ||
+        u.hostname !== 'drive.google.com'
+      ) return null;
+
+      const match = u.pathname.match(
+        /^\/file\/d\/([a-zA-Z0-9_-]+)(?:\/|$)/
+      );
+
+      const id = match
+        ? match[1]
+        : u.searchParams.get('id');
+
+      if (!/^[a-zA-Z0-9_-]+$/.test(id || '')) {
+        return null;
+      }
+
+      const preview = new URL(
+        'https://drive.google.com/file/d/' +
+        id + '/preview'
+      );
+
+      const resourceKey = u.searchParams.get('resourcekey');
+
+      if (resourceKey) {
+        preview.searchParams.set('resourcekey', resourceKey);
+      }
+
+      return preview.href;
+    } catch {
+      return null;
+    }
+  }
+
+  // Keep previously registered YouTube videos playable.
+  function youtubePreview(url) {
+    try {
+      const u = new URL(url);
+      const host = u.hostname.replace(/^www\./, '');
       let id = null;
 
       if (host === 'youtu.be') {
         id = u.pathname.split('/')[1];
       } else if (
-        ['youtube.com', 'm.youtube.com', 'youtube-nocookie.com'].includes(host)
+        ['youtube.com', 'm.youtube.com',
+         'youtube-nocookie.com'].includes(host)
       ) {
         id = u.pathname === '/watch'
           ? u.searchParams.get('v')
@@ -65,13 +117,13 @@
       }
 
       return /^[a-zA-Z0-9_-]{11}$/.test(id || '')
-        ? id
+        ? 'https://www.youtube-nocookie.com/embed/' +
+          id + '?rel=0&playsinline=1'
         : null;
-
     } catch {
       return null;
     }
-  };
+  }
 
   const loadLocal = () => {
     try {
@@ -85,8 +137,25 @@
     localStorage.setItem(localKey, JSON.stringify(videos));
   };
 
+  // Admin input setup
+  const urlInput = $('archiveUrlInput');
+
+  urlInput.placeholder =
+    'https://drive.google.com/file/d/...';
+
+  const urlLabel = urlInput.closest('label');
+
+  if (urlLabel) {
+    urlLabel.replaceChildren(
+      document.createTextNode('구글 드라이브 링크'),
+      urlInput
+    );
+  }
+
   function updateTypeInput() {
-    const behind = $('archiveTypeInput').value === 'behind';
+    const behind =
+      $('archiveTypeInput').value === 'behind';
+
     const label = $('archiveEpisodeLabel');
     const input = $('archiveEpisodeInput');
 
@@ -94,22 +163,524 @@
     label.style.display = behind ? 'none' : '';
     input.required = !behind;
     input.disabled = behind;
+    input.min = '0';
   }
 
-  $('archiveTypeInput').addEventListener('change', updateTypeInput);
+  $('archiveTypeInput').addEventListener(
+    'change', updateTypeInput
+  );
+
   updateTypeInput();
 
+  // Comment styles
+  const style = document.createElement('style');
+
+  style.textContent = `
+    .archive-comments {
+      margin-top: 20px;
+      padding: 14px;
+      border: 1px solid #b8c9eb;
+      border-radius: 8px;
+      background: rgba(247,250,255,.94);
+      color: #34456b;
+    }
+
+    .archive-comments-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+
+    .archive-comments form {
+      display: grid;
+      gap: 8px;
+      margin: 8px 0 14px;
+    }
+
+    .archive-comments input,
+    .archive-comments textarea {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 9px;
+      border: 1px solid #c4d2ed;
+      border-radius: 5px;
+      background: #fff;
+      font: inherit;
+      color: #34456b;
+    }
+
+    .archive-comments textarea {
+      min-height: 70px;
+      resize: vertical;
+    }
+
+    .archive-comment-fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .archive-comments .archive-comment-submit {
+      justify-self: end;
+      padding: 7px 13px;
+      background: #e1eaff;
+      border: 1px solid #b6c8ed;
+      border-radius: 5px;
+      color: #405c91;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .archive-comments .archive-comment-action {
+      background: none;
+      border: 0;
+      box-shadow: none;
+      color: #788ab0;
+      font-size: 11px;
+      padding: 3px 5px;
+      cursor: pointer;
+    }
+
+    .archive-comments .archive-comment-item {
+      padding: 12px 0;
+      border-top: 1px solid #dce5f5;
+    }
+
+    .archive-comment-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .archive-comment-date {
+      font-size: 10px;
+      color: #8b99b4;
+    }
+
+    .archive-comment-message {
+      font-size: 13px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 9px 0;
+      text-align: left;
+    }
+
+    .archive-comment-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 5px;
+    }
+
+    .archive-comment-replies {
+      margin: 8px 0 0 15px;
+      padding-left: 12px;
+      border-left: 2px solid #cbd8f2;
+    }
+
+    .archive-comment-status {
+      font-size: 11px;
+      color: #7185ad;
+      overflow-wrap: anywhere;
+    }
+
+    .archive-comment-empty {
+      text-align: center;
+      font-size: 12px;
+      color: #8b99b4;
+      padding: 14px 0;
+    }
+
+    .archive-comments [hidden] {
+      display: none !important;
+    }
+
+    @media (max-width: 600px) {
+      .archive-comment-fields {
+        grid-template-columns: 1fr;
+      }
+    }
+  `;
+
+  document.head.append(style);
+
+  // Video comments
+  function mountComments(article, video) {
+    if (!online || !db) return;
+
+    const section = element(
+      'section', 'archive-comments'
+    );
+
+    const head = element(
+      'div', 'archive-comments-head'
+    );
+
+    const count = element(
+      'strong', '', '♡ COMMENTS'
+    );
+
+    const list = element('div', 'archive-comment-list');
+
+    const status = element(
+      'p', 'archive-comment-status'
+    );
+
+    status.setAttribute('role', 'status');
+
+    const refreshButton = button(
+      '새로고침',
+      'archive-comment-action',
+      () => refreshComments()
+    );
+
+    head.append(count, refreshButton);
+    section.append(head);
+
+    function makeForm(parentId = null) {
+      const form = element('form');
+
+      const fields = element(
+        'div', 'archive-comment-fields'
+      );
+
+      const nickname = element('input');
+
+      nickname.placeholder = '닉네임';
+      nickname.maxLength = 20;
+      nickname.required = true;
+      nickname.autocomplete = 'nickname';
+
+      const password = element('input');
+
+      password.type = 'password';
+      password.placeholder = '삭제용 비밀번호 (4자 이상)';
+      password.minLength = 4;
+      password.maxLength = 72;
+      password.required = true;
+      password.autocomplete = 'new-password';
+
+      fields.append(nickname, password);
+
+      const message = element('textarea');
+
+      message.placeholder = parentId
+        ? '답글을 남겨주세요 ♡'
+        : '댓글을 남겨주세요 ♡';
+
+      message.maxLength = 300;
+      message.required = true;
+      message.rows = 3;
+
+      const submit = element(
+        'button',
+        'archive-comment-submit',
+        parentId ? '답글 등록' : '댓글 등록'
+      );
+
+      submit.type = 'submit';
+
+      form.append(fields, message, submit);
+
+      form.onsubmit = async e => {
+        e.preventDefault();
+
+        if (!nickname.value.trim() ||
+            !message.value.trim()) {
+          status.textContent =
+            '닉네임과 내용을 입력해 주세요.';
+          return;
+        }
+
+        if (
+          password.value.length < 4 ||
+          new TextEncoder().encode(password.value).length > 72
+        ) {
+          status.textContent =
+            '삭제 비밀번호는 4자 이상, 72바이트 이하로 입력해 주세요.';
+          return;
+        }
+
+        submit.disabled = true;
+        status.textContent = '등록 중이에요...';
+
+        try {
+          const { error } = await db.rpc(
+            'add_archive_comment',
+            {
+              p_video_id: video.id,
+              p_nickname: nickname.value.trim(),
+              p_message: message.value.trim(),
+              p_password: password.value,
+              p_parent_id: parentId
+            }
+          );
+
+          if (error) {
+            status.textContent =
+              '등록 실패: ' + error.message;
+            return;
+          }
+
+          form.reset();
+          status.textContent = '등록되었어요 ♡';
+          await refreshComments();
+
+        } catch (error) {
+          status.textContent =
+            '등록 실패: ' + error.message;
+        } finally {
+          submit.disabled = false;
+        }
+      };
+
+      return form;
+    }
+
+    section.append(makeForm(), status, list);
+    article.append(section);
+
+    function renderComment(comment, replies = []) {
+      const item = element(
+        'div', 'archive-comment-item'
+      );
+
+      const meta = element(
+        'div', 'archive-comment-meta'
+      );
+
+      // Reuse the existing guestbook biscuit icon.
+      const name = element(
+        'span',
+        'guestbook-entry-name guestbook-biscuit-name',
+        comment.nickname
+      );
+
+      const date = element(
+        'time',
+        'archive-comment-date',
+        new Date(comment.created_at).toLocaleString(
+          'ko-KR',
+          {
+            timeZone: 'Asia/Seoul',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+          }
+        )
+      );
+
+      meta.append(name, date);
+
+      const message = element(
+        'p',
+        'archive-comment-message',
+        comment.message
+      );
+
+      const actions = element(
+        'div', 'archive-comment-actions'
+      );
+
+      item.append(meta, message, actions);
+
+      if (!comment.parent_id) {
+        const replyForm = makeForm(comment.id);
+        replyForm.hidden = true;
+
+        const replyButton = button(
+          '답글',
+          'archive-comment-action',
+          () => {
+            replyForm.hidden = !replyForm.hidden;
+          }
+        );
+
+        actions.append(replyButton);
+        item.append(replyForm);
+      }
+
+      const deleteButton = button(
+        '삭제',
+        'archive-comment-action',
+        async () => {
+          const password = prompt(
+            '삭제용 비밀번호를 입력해 주세요.'
+          );
+
+          if (password === null || !password) return;
+
+          const warning = comment.parent_id
+            ? '이 답글을 삭제할까요?'
+            : '이 댓글과 작성된 답글을 삭제할까요?';
+
+          if (!confirm(warning)) return;
+
+          const { data, error } = await db.rpc(
+            'delete_archive_comment',
+            {
+              p_comment_id: comment.id,
+              p_password: password
+            }
+          );
+
+          if (error || !data) {
+            status.textContent = error
+              ? '삭제 실패: ' + error.message
+              : '비밀번호가 일치하지 않아요.';
+            return;
+          }
+
+          status.textContent = '삭제되었어요.';
+          await refreshComments();
+        }
+      );
+
+      actions.append(deleteButton);
+
+      if (authenticated) {
+        actions.append(button(
+          '관리자 삭제',
+          'archive-comment-action',
+          async () => {
+            if (!confirm(
+              '이 댓글과 연결된 답글을 삭제할까요?'
+            )) return;
+
+            const { data, error } = await db
+              .from('archive_comments')
+              .delete()
+              .eq('id', comment.id)
+              .select('id');
+
+            if (error || !data?.length) {
+              status.textContent =
+                '삭제 실패: ' +
+                (error?.message || '권한을 확인해 주세요.');
+              return;
+            }
+
+            status.textContent = '삭제되었어요.';
+            await refreshComments();
+          }
+        ));
+      }
+
+      if (replies.length) {
+        const replyList = element(
+          'div', 'archive-comment-replies'
+        );
+
+        for (const reply of replies) {
+          replyList.append(renderComment(reply));
+        }
+
+        item.append(replyList);
+      }
+
+      return item;
+    }
+
+    let requestNumber = 0;
+
+    async function refreshComments() {
+      const request = ++requestNumber;
+      refreshButton.disabled = true;
+
+      try {
+        const comments = [];
+        const pageSize = 500;
+
+        for (let offset = 0; ; offset += pageSize) {
+          const { data, error } = await db
+            .from('archive_comments')
+            .select(
+              'id,video_id,parent_id,nickname,message,created_at'
+            )
+            .eq('video_id', video.id)
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(offset, offset + pageSize - 1);
+
+          if (error) throw error;
+
+          comments.push(...(data || []));
+
+          if (!data || data.length < pageSize) break;
+        }
+
+        if (request !== requestNumber) return;
+
+        count.textContent =
+          '♡ COMMENTS (' + comments.length + ')';
+
+        list.replaceChildren();
+
+        if (!comments.length) {
+          list.append(element(
+            'p',
+            'archive-comment-empty',
+            '아직 등록된 댓글이 없어요 ♡'
+          ));
+          return;
+        }
+
+        const repliesByParent = new Map();
+
+        for (const comment of comments) {
+          if (!comment.parent_id) continue;
+
+          if (!repliesByParent.has(comment.parent_id)) {
+            repliesByParent.set(comment.parent_id, []);
+          }
+
+          repliesByParent.get(comment.parent_id).push(comment);
+        }
+
+        for (const comment of comments) {
+          if (comment.parent_id) continue;
+
+          list.append(renderComment(
+            comment,
+            repliesByParent.get(comment.id) || []
+          ));
+        }
+
+      } catch (error) {
+        status.textContent =
+          '댓글을 불러오지 못했어요. ' + error.message;
+      } finally {
+        if (request === requestNumber) {
+          refreshButton.disabled = false;
+        }
+      }
+    }
+
+    refreshComments();
+  }
+
+  // Load archive videos
   async function refresh() {
     if (online) {
       const { data, error } = await db
         .from('archive_videos')
-        .select('id,program,episode,title,youtube_url,video_type,created_at')
+        .select(
+          'id,program,episode,title,youtube_url,video_type,created_at'
+        )
         .order('created_at', { ascending: false });
 
       if (error) {
         msg(
           'archiveNotice',
-          '영상 목록을 불러오지 못했어요. (' + error.message + ')'
+          '영상 목록을 불러오지 못했어요. (' +
+          error.message + ')'
         );
         return;
       }
@@ -124,75 +695,65 @@
     renderEpisodes();
   }
 
+  // Episode and BEHIND buttons
   function renderEpisodes() {
     msg(
       'archiveProgramTitle',
       '💙 ' + names[program] + ' · EPISODES'
     );
 
-    document.querySelectorAll('[data-program]').forEach(b => {
-      b.classList.toggle(
-        'selected',
-        b.dataset.program === program
-      );
-    });
+    document.querySelectorAll('[data-program]')
+      .forEach(b => {
+        b.classList.toggle(
+          'selected',
+          b.dataset.program === program
+        );
+      });
 
     const root = $('archiveEpisodes');
     root.replaceChildren();
 
-    const episodeNumbers = [
+    const numbers = [
       ...new Set(
         videos
-          .filter(v => v.program === program && !isBehind(v))
+          .filter(v =>
+            v.program === program && !isBehind(v)
+          )
           .map(v => Number(v.episode))
       )
-    ]
-      .filter(n => Number.isInteger(n) && n >= 0)
-      .sort((a, b) => a - b);
+    ].filter(n => Number.isInteger(n) && n >= 0)
+     .sort((a, b) => a - b);
 
     if (
       episode !== 'behind' &&
-      !episodeNumbers.includes(episode)
+      !numbers.includes(episode)
     ) {
-      episode = episodeNumbers.length
-        ? episodeNumbers[0]
+      episode = numbers.length
+        ? numbers[0]
         : 'behind';
     }
 
-    for (const n of episodeNumbers) {
-      const b = document.createElement('button');
-
-      b.type = 'button';
-      b.className =
+    for (const n of numbers) {
+      root.append(button(
+        'EP.' + String(n).padStart(2, '0'),
         'archive-episode' +
-        (n === episode ? ' active' : '');
-
-      b.textContent = 'EP.' + String(n).padStart(2, '0');
-
-      b.onclick = () => {
-        episode = n;
-        renderEpisodes();
-      };
-
-      root.append(b);
+          (n === episode ? ' active' : ''),
+        () => {
+          episode = n;
+          renderEpisodes();
+        }
+      ));
     }
 
-    const behindButton = document.createElement('button');
-
-    behindButton.type = 'button';
-
-    behindButton.className =
+    root.append(button(
+      'BEHIND',
       'archive-episode archive-behind' +
-      (episode === 'behind' ? ' active' : '');
-
-    behindButton.textContent = 'BEHIND';
-
-    behindButton.onclick = () => {
-      episode = 'behind';
-      renderEpisodes();
-    };
-
-    root.append(behindButton);
+        (episode === 'behind' ? ' active' : ''),
+      () => {
+        episode = 'behind';
+        renderEpisodes();
+      }
+    ));
 
     renderVideos();
   }
@@ -216,101 +777,91 @@
     });
 
     if (!matches.length) {
-      const p = document.createElement('p');
-
-      p.className = 'archive-placeholder';
-
-      p.textContent = episode === 'behind'
-        ? '아직 등록된 비하인드 영상이 없어요 ♡'
-        : '아직 등록된 영상이 없어요 ♡';
-
-      root.append(p);
+      root.append(element(
+        'p',
+        'archive-placeholder',
+        episode === 'behind'
+          ? '아직 등록된 비하인드 영상이 없어요 ♡'
+          : '아직 등록된 영상이 없어요 ♡'
+      ));
       return;
     }
 
-    const heading = document.createElement('h3');
-
-    heading.textContent =
-      names[program] +
-      ' · ' +
-      (episode === 'behind' ? 'BEHIND' : episode + '화') +
-      ' (' + matches.length + '개 영상)';
-
-    root.append(heading);
+    root.append(element(
+      'h3',
+      '',
+      names[program] + ' · ' +
+      (episode === 'behind'
+        ? 'BEHIND'
+        : episode + '화') +
+      ' (' + matches.length + '개 영상)'
+    ));
 
     for (const v of matches) {
-      const article = document.createElement('article');
-      article.className = 'archive-video';
+      const article = element(
+        'article', 'archive-video'
+      );
 
-      const title = document.createElement('h3');
-      title.textContent = v.title;
-      article.append(title);
+      article.append(element('h3', '', v.title));
 
-      const id = youtubeId(v.youtube_url);
+      const src =
+        drivePreview(v.youtube_url) ||
+        youtubePreview(v.youtube_url);
 
-      if (id) {
+      if (src) {
         const frame = document.createElement('iframe');
 
-        frame.src =
-          'https://www.youtube-nocookie.com/embed/' +
-          id +
-          '?rel=0&playsinline=1';
-
+        frame.src = src;
         frame.title = v.title;
         frame.loading = 'lazy';
-
-        frame.allow =
-          'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-
+        frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
         frame.allowFullscreen = true;
-        frame.referrerPolicy = 'strict-origin-when-cross-origin';
+        frame.referrerPolicy =
+          'strict-origin-when-cross-origin';
 
         article.append(frame);
+
+      } else {
+        article.append(element(
+          'p', '', '영상 링크를 확인해 주세요.'
+        ));
       }
 
       if (authenticated) {
-        const del = document.createElement('button');
+        article.append(button(
+          '영상 삭제',
+          'delete',
+          async () => {
+            if (!confirm(
+              '이 영상과 해당 댓글을 모두 삭제할까요?'
+            )) return;
 
-        del.type = 'button';
-        del.className = 'delete';
-        del.textContent = '삭제';
+            if (online) {
+              const { data, error } = await db
+                .from('archive_videos')
+                .delete()
+                .eq('id', v.id)
+                .select('id');
 
-        del.onclick = async () => {
-          if (!confirm(
-            '이 영상과 해당 영상의 댓글을 삭제할까요?'
-          )) return;
+              if (error || !data?.length) {
+                alert(
+                  '삭제 실패: ' +
+                  (error?.message || '권한을 확인해 주세요.')
+                );
+                return;
+              }
 
-          if (online) {
-            const { data, error } = await db
-              .from('archive_videos')
-              .delete()
-              .eq('id', v.id)
-              .select('id');
-
-            if (error || !data?.length) {
-              alert(
-                '삭제 실패: ' +
-                (error?.message || '삭제 권한을 확인해 주세요.')
-              );
-              return;
+            } else {
+              videos = videos.filter(x => x.id !== v.id);
+              saveLocal();
             }
 
-          } else {
-            videos = videos.filter(x => x.id !== v.id);
-            saveLocal();
+            await refresh();
           }
-
-          await refresh();
-        };
-
-        article.append(del);
+        ));
       }
 
-      // 영상별 댓글 연결 위치
-      if (typeof window.mountArchiveComments === 'function') {
-        window.mountArchiveComments(article, v, db, authenticated);
-      }
-
+      mountComments(article, v);
       root.append(article);
     }
   }
@@ -320,6 +871,10 @@
 
     $('liveArchiveView').hidden = !live;
     $('archiveVideoView').hidden = live;
+
+    if ($('guestbookView')) {
+      $('guestbookView').hidden = true;
+    }
 
     $('archiveLiveTab').classList.toggle('active', live);
     $('archiveVideoTab').classList.toggle('active', !live);
@@ -335,23 +890,28 @@
     if (!live) refresh();
   }
 
-  $('archiveLiveTab').onclick = () => showTab('live');
-  $('archiveVideoTab').onclick = () => showTab('video');
+  $('archiveLiveTab').onclick =
+    () => showTab('live');
 
-  document.querySelectorAll('[data-program]').forEach(b => {
-    b.onclick = () => {
-      program = b.dataset.program;
-      episode = null;
-      renderEpisodes();
-    };
-  });
+  $('archiveVideoTab').onclick =
+    () => showTab('video');
+
+  document.querySelectorAll('[data-program]')
+    .forEach(b => {
+      b.onclick = () => {
+        program = b.dataset.program;
+        episode = null;
+        renderEpisodes();
+      };
+    });
 
   async function updateAuth() {
     if (online) {
       const { data } = await db.auth.getSession();
 
       authenticated =
-        data?.session?.user?.email === 'naleun830@gmail.com';
+        data?.session?.user?.email ===
+        'naleun830@gmail.com';
 
     } else {
       authenticated = true;
@@ -360,6 +920,7 @@
     renderVideos();
   }
 
+  // Admin registration
   $('archiveForm').onsubmit = async e => {
     e.preventDefault();
 
@@ -368,35 +929,38 @@
     if (!authenticated) {
       msg(
         'archiveAdminStatus',
-        '먼저 기존 관리자 화면에서 로그인해 주세요.'
+        '먼저 관리자 로그인을 해 주세요.'
       );
       return;
     }
 
     const p = $('archiveProgramInput').value;
     const type = $('archiveTypeInput').value;
-    const rawEpisode = $('archiveEpisodeInput').value;
+    const raw = $('archiveEpisodeInput').value;
 
     const n = type === 'behind'
       ? 0
-      : Number(rawEpisode);
+      : Number(raw);
 
-    const title = $('archiveTitleInput').value.trim();
-    const url = $('archiveUrlInput').value.trim();
+    const title =
+      $('archiveTitleInput').value.trim();
+
+    const url =
+      $('archiveUrlInput').value.trim();
 
     if (
       !names[p] ||
       !['episode', 'behind'].includes(type) ||
-      (type === 'episode' && rawEpisode.trim() === '') ||
+      (type === 'episode' && raw.trim() === '') ||
       !Number.isInteger(n) ||
       n < 0 ||
       n > 999 ||
       !title ||
-      !youtubeId(url)
+      !drivePreview(url)
     ) {
       msg(
         'archiveAdminStatus',
-        '프로그램, 영상 종류, 회차, 제목, 유튜브 링크를 확인해 주세요.'
+        '프로그램, 영상 종류, 회차, 제목, 구글 드라이브 링크를 확인해 주세요.'
       );
       return;
     }
@@ -409,43 +973,53 @@
       video_type: type
     };
 
-    if (online) {
-      const { error } = await db
-        .from('archive_videos')
-        .insert(record);
+    const submit =
+      $('archiveForm').querySelector('[type="submit"]');
 
-      if (error) {
-        msg(
-          'archiveAdminStatus',
-          '등록 실패: ' + error.message
-        );
-        return;
+    if (submit) submit.disabled = true;
+
+    try {
+      if (online) {
+        const { error } = await db
+          .from('archive_videos')
+          .insert(record);
+
+        if (error) {
+          msg(
+            'archiveAdminStatus',
+            '등록 실패: ' + error.message
+          );
+          return;
+        }
+
+      } else {
+        videos.unshift({
+          id: crypto.randomUUID(),
+          ...record,
+          created_at: new Date().toISOString()
+        });
+
+        saveLocal();
       }
 
-    } else {
-      videos.unshift({
-        id: crypto.randomUUID(),
-        ...record,
-        created_at: new Date().toISOString()
-      });
+      $('archiveTitleInput').value = '';
+      $('archiveUrlInput').value = '';
 
-      saveLocal();
+      program = p;
+      episode = type === 'behind' ? 'behind' : n;
+
+      msg(
+        'archiveAdminStatus',
+        type === 'behind'
+          ? '♡ 비하인드 영상이 등록되었어요!'
+          : '♡ ' + n + '화 영상이 등록되었어요!'
+      );
+
+      await refresh();
+
+    } finally {
+      if (submit) submit.disabled = false;
     }
-
-    $('archiveTitleInput').value = '';
-    $('archiveUrlInput').value = '';
-
-    program = p;
-    episode = type === 'behind' ? 'behind' : n;
-
-    msg(
-      'archiveAdminStatus',
-      type === 'behind'
-        ? '♡ 비하인드 영상이 등록되었어요!'
-        : '♡ ' + n + '화 영상이 등록되었어요!'
-    );
-
-    await refresh();
   };
 
   if (online) {
