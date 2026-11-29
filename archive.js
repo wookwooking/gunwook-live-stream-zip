@@ -197,13 +197,6 @@
     .archive-drive-overlay { position:fixed; inset:0; z-index:2147483647; background:#111; display:flex; flex-direction:column; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     .archive-drive-overlay iframe { flex:1; width:100% !important; height:0 !important; min-height:0; max-width:none !important; border:0; }
     .archive-drive-overlay button { align-self:flex-end; margin:8px; padding:8px 14px; }
-    .archive-drive-overlay { padding:0; overflow:hidden; }
-    .archive-drive-stage { position:absolute; inset:0; display:flex; flex-direction:column; background:#111; box-sizing:border-box; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    .archive-drive-stage iframe { flex:1 1 0; min-height:0 !important; aspect-ratio:auto !important; }
-    @media (orientation:portrait) {
-      .archive-drive-stage { inset:auto; top:50%; left:50%; width:100vh; height:100vw; width:100dvh; height:100dvw; transform:translate(-50%,-50%) rotate(90deg); }
-    }
-
 
     .archive-order-edit { margin: 0 0 12px; border:1px solid #c5cee7; border-radius:6px; background:#e5eafa; box-shadow:none; font-size:12px; }
     .archive-order-panel { padding:14px; background:#faf9ff; border:1px solid #c5cee7; border-radius:8px; font-size:12px; }
@@ -933,54 +926,30 @@
         if (driveSrc) {
           frame.classList.add('archive-drive-frame');
           article.append(button('⛶ 전체 화면 재생', 'archive-drive-expand', async () => {
+            try {
+              if (frame.requestFullscreen) {
+                await frame.requestFullscreen();
+                return;
+              }
+            } catch (_) { /* Use the in-page expanded player instead. */ }
             const overlay = element('div', 'archive-drive-overlay');
             overlay.setAttribute('role', 'dialog');
-            overlay.setAttribute('aria-label', '가로 화면 영상 재생');
-            const stage = element('div', 'archive-drive-stage');
+            overlay.setAttribute('aria-label', '확대 영상 재생');
             const oldOverflow = document.body.style.overflow;
             const expanded = frame.cloneNode(false);
             expanded.removeAttribute('loading');
-            let closed = false, locked = false, entered = false;
-            const unlock = () => {
-              if (locked) { try { screen.orientation.unlock(); } catch (_) {} locked = false; }
-            };
             const close = () => {
-              if (closed) return;
-              closed = true;
-              unlock();
-              document.removeEventListener('fullscreenchange', onFullscreen);
-              document.removeEventListener('keydown', onKey);
-              if (document.fullscreenElement === overlay) {
-                document.exitFullscreen().catch(() => {});
-              }
               overlay.remove();
               document.body.style.overflow = oldOverflow;
+              document.removeEventListener('keydown', onKey);
               frame.src = driveSrc;
             };
             const onKey = e => { if (e.key === 'Escape') close(); };
-            const onFullscreen = () => {
-              if (document.fullscreenElement === overlay) entered = true;
-              else if (entered) close();
-            };
             frame.src = 'about:blank';
-            stage.append(button('닫기 ×', '', close), expanded);
-            overlay.append(stage);
+            overlay.append(button('닫기 ×', '', close), expanded);
             document.body.append(overlay);
             document.body.style.overflow = 'hidden';
             document.addEventListener('keydown', onKey);
-            document.addEventListener('fullscreenchange', onFullscreen);
-            try {
-              if (overlay.requestFullscreen) {
-                await overlay.requestFullscreen();
-                if (closed) return;
-                entered = document.fullscreenElement === overlay;
-                if (entered && screen.orientation?.lock) {
-                  await screen.orientation.lock('landscape');
-                  locked = true;
-                  if (closed) unlock();
-                }
-              }
-            } catch (_) { /* CSS rotates the stage when the viewport stays portrait. */ }
           }));
         }
 
