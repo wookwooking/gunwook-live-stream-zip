@@ -323,7 +323,9 @@ footer { padding: 10px !important; }
       #ffffff,
       #eee5ff
     );
-    
+  }
+}
+
 /* VIDEO ARCHIVE - Episode Buttons */
 
 #archiveEpisodes {
@@ -370,8 +372,6 @@ footer { padding: 10px !important; }
   letter-spacing: 1.2px;
 }
 
-  }
-}
 /* 불필요한 텍스트 드래그 방지 */
 body {
   -webkit-user-select: none;
