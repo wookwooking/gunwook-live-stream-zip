@@ -372,3 +372,17 @@ footer { padding: 10px !important; }
 
   }
 }
+/* 불필요한 텍스트 드래그 방지 */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 입력란과 댓글 내용은 선택 및 복사 허용 */
+input,
+textarea,
+[contenteditable="true"],
+.archive-comment-message {
+  -webkit-user-select: text;
+  user-select: text;
+}
