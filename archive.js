@@ -190,7 +190,10 @@
   style.textContent = `
     .archive-drive-direct { display:none; }
     @media (max-width:768px), (pointer:coarse) and (max-width:1024px) {
-      .archive-video .archive-drive-direct { display:block; margin:8px 0 0 auto; padding:8px 12px; border:1px solid #b6c8ed; border-radius:6px; background:#e1eaff; color:#405c91; font-size:12px; text-align:center; text-decoration:none; width:fit-content; }
+      .archive-video iframe.archive-drive-frame { display:none !important; }
+      .archive-video .archive-drive-direct { display:flex; box-sizing:border-box; width:100%; aspect-ratio:16/9; min-height:130px; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:12px; border:1px solid #c5cee7; border-radius:8px; background:#e9edf9; color:#536b9b; text-align:center; text-decoration:none; font-size:13px; }
+      .archive-drive-play { display:grid; place-items:center; width:46px; height:46px; border:2px solid #8296c5; border-radius:50%; color:#8296c5; font-size:22px; }
+      .archive-drive-hint { font-size:11px; color:#687b9f; }
     }
 
     .archive-order-edit { margin: 0 0 12px; border:1px solid #c5cee7; border-radius:6px; background:#e5eafa; box-shadow:none; font-size:12px; }
@@ -226,6 +229,16 @@
       font-size: 13px;
     }
 
+    .archive-comments .archive-comments-head { margin-bottom: 0; }
+    .archive-comments .archive-comments-toggle {
+      display:flex; align-items:center; justify-content:space-between;
+      width:100%; gap:8px; padding:3px 0; border:0; box-shadow:none;
+      background:transparent; color:inherit; font:inherit; text-align:left;
+      cursor:pointer; min-height:28px;
+    }
+    .archive-comments-hint { color:#8994ae; font-size:11px; white-space:nowrap; }
+    .archive-comments-body { margin-top:12px; border-top:1px solid #d5dcef; padding-top:8px; }
+    .archive-comments-body > .archive-comment-action { display:block; margin-left:auto; }
     .archive-comments form {
       display: grid;
       gap: 8px;
@@ -354,7 +367,7 @@
     );
 
     const count = element(
-      'strong', '', '♡ COMMENTS'
+      'strong', '', '💙 COMMENTS'
     );
 
     const list = element('div', 'archive-comment-list');
@@ -371,8 +384,21 @@
       () => refreshComments()
     );
 
-    head.append(count, refreshButton);
-    section.append(head);
+    const body = element('div', 'archive-comments-body');
+    body.hidden = true;
+    const hint = element('span', 'archive-comments-hint', '펼치기 ▾');
+    const toggle = button('', 'archive-comments-toggle', () => {
+      body.hidden = !body.hidden;
+      toggle.setAttribute('aria-expanded', String(!body.hidden));
+      hint.textContent = body.hidden ? '펼치기 ▾' : '접기 ▴';
+    });
+    toggle.setAttribute('aria-expanded', 'false');
+    body.id = 'archive-comments-body-' + video.id;
+    toggle.setAttribute('aria-controls', body.id);
+    toggle.append(count, hint);
+    head.append(toggle);
+    section.append(head, body);
+    body.append(refreshButton);
 
     function makeForm(parentId = null) {
       const form = element('form');
@@ -402,8 +428,8 @@
       const message = element('textarea');
 
       message.placeholder = parentId
-        ? '답글을 남겨주세요 ♡'
-        : '댓글을 남겨주세요 ♡';
+        ? '답글을 남겨주세요 💙'
+        : '댓글을 남겨주세요 💙';
 
       message.maxLength = 300;
       message.required = true;
@@ -460,7 +486,7 @@
           }
 
           form.reset();
-          status.textContent = '등록되었어요 ♡';
+          status.textContent = '등록되었어요 💙';
           await refreshComments();
 
         } catch (error) {
@@ -474,7 +500,7 @@
       return form;
     }
 
-    section.append(makeForm(), status, list);
+    body.append(makeForm(), status, list);
     article.append(section);
 
     function renderComment(comment, replies = []) {
@@ -651,7 +677,7 @@
         if (request !== requestNumber) return;
 
         count.textContent =
-          '♡ COMMENTS (' + comments.length + ')';
+          '💙 COMMENTS (' + comments.length + ')';
 
         list.replaceChildren();
 
@@ -659,7 +685,7 @@
           list.append(element(
             'p',
             'archive-comment-empty',
-            '아직 등록된 댓글이 없어요 ♡'
+            '아직 등록된 댓글이 없어요 💙'
           ));
           return;
         }
@@ -697,6 +723,16 @@
 
     refreshComments();
   }
+
+  const driveMobileQuery = window.matchMedia('(max-width:768px), (pointer:coarse) and (max-width:1024px)');
+  function syncDriveFrames() {
+    document.querySelectorAll('iframe.archive-drive-frame').forEach(frame => {
+      if (driveMobileQuery.matches) frame.removeAttribute('src');
+      else if (!frame.hasAttribute('src')) frame.src = frame.dataset.driveSrc;
+    });
+  }
+  if (driveMobileQuery.addEventListener) driveMobileQuery.addEventListener('change', syncDriveFrames);
+  else if (driveMobileQuery.addListener) driveMobileQuery.addListener(syncDriveFrames);
 
   // Load archive videos
   async function refresh() {
@@ -917,9 +953,15 @@
         frame.referrerPolicy =
           'strict-origin-when-cross-origin';
 
+        if (driveSrc) { frame.classList.add('archive-drive-frame'); frame.dataset.driveSrc = driveSrc; }
+        const mobileDrive = driveSrc && window.matchMedia('(max-width:768px), (pointer:coarse) and (max-width:1024px)').matches;
+        if (mobileDrive) frame.removeAttribute('src');
         article.append(frame);
         if (driveSrc) {
-          const link = element('a', 'archive-drive-direct', 'Google Drive에서 재생 ↗');
+          const link = element('a', 'archive-drive-direct');
+          const play = element('span', 'archive-drive-play', '▶');
+          play.setAttribute('aria-hidden', 'true');
+          link.append(play, element('strong', '', 'Google Drive에서 재생 ↗'), element('span', 'archive-drive-hint', '터치하면 영상 재생 페이지로 이동합니다.'));
           const direct = new URL(driveSrc);
           direct.pathname = direct.pathname.replace(/\/preview$/, '/view');
           link.href = direct.href;
