@@ -367,7 +367,7 @@
     );
 
     const count = element(
-      'strong', '', '💙 COMMENTS'
+      'strong', '', 'COMMENTS'
     );
 
     const list = element('div', 'archive-comment-list');
@@ -428,8 +428,8 @@
       const message = element('textarea');
 
       message.placeholder = parentId
-        ? '답글을 남겨주세요 💙'
-        : '댓글을 남겨주세요 💙';
+        ? '답글을 남겨주세요'
+        : '댓글을 남겨주세요';
 
       message.maxLength = 300;
       message.required = true;
@@ -486,7 +486,7 @@
           }
 
           form.reset();
-          status.textContent = '등록되었어요 💙';
+          status.textContent = '등록되었어요';
           await refreshComments();
 
         } catch (error) {
@@ -677,7 +677,7 @@
         if (request !== requestNumber) return;
 
         count.textContent =
-          '💙 COMMENTS (' + comments.length + ')';
+          'COMMENTS (' + comments.length + ')';
 
         list.replaceChildren();
 
@@ -685,7 +685,7 @@
           list.append(element(
             'p',
             'archive-comment-empty',
-            '아직 등록된 댓글이 없어요 💙'
+            '아직 등록된 댓글이 없어요'
           ));
           return;
         }
